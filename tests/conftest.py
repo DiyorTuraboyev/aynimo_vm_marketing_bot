@@ -84,8 +84,12 @@ class FakeBot:
         self.sent.append(("text", chat_id, text, reply_markup, message_thread_id))
         return self._msg(False)
 
-    async def send_document(self, chat_id, document, message_thread_id=None):
+    async def send_document(self, chat_id, document, message_thread_id=None, caption=None):
         self.sent.append(("doc", chat_id, document.filename, document.data, message_thread_id))
+
+    async def edit_message_media(self, chat_id, message_id, media, reply_markup=None):
+        self.sent.append(("media", chat_id, message_id, media.caption, reply_markup))
+        return self._msg(True)
 
     async def edit_message_caption(self, chat_id, message_id, caption, reply_markup=None):
         self.sent.append(("edit", chat_id, message_id, caption))

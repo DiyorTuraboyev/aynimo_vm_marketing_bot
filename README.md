@@ -107,6 +107,27 @@ git push -u origin main
 
 `-` or empty = "no data". Header names are case/space-insensitive. Store regions: `vm_marketing_bot/config.py → STORE_REGIONS`.
 
+## 🗂 Modellarni ko'rish (MODEL SHOW Excel)
+
+`/start` → **🗂 Modellarni ko'rish** (or `/models`) opens one product card at a time in the private chat:
+the photo (from `PHOTO_PATH`) and every value of the Excel row: brand, category, price, stock / sales totals,
+LW sales, days since the last sale, and per store: stock, sales, last received date and last sale date
+(with days since). Unknown extra columns are shown as `Column: value`.
+
+Buttons under each card: **🔥 Aksiyaga · 👍 Yaxshi model · 🔄 Transfer** (one answer per person per model;
+pressing the same button again takes it back; after answering, the next model opens), ◀️ ▶️, and
+**⏭ Javobsiz keyingisi** (the next model you haven't answered). Answers are stored with the person's
+`@username` and name. Admins get **📥 Javoblar (Excel)**: sheet *Javoblar* (every answer) and sheet *Modellar*
+(counts and who answered, per model).
+
+Who can use it: admins and the people in `VM_TEAM_IDS` / `MARKETING_TEAM_IDS`.
+
+**Replacing the file:** an admin sends a new MODEL SHOW Excel to the bot. The bot recognises it (it has
+`Модель` + `PHOTO_PATH` + stock/sales columns and no `Department`/`Comment`) and makes it the active list.
+Answers for the old file stay in the database. Until a file is uploaded, the bot uses `MODELS_EXCEL_FILE`
+(default `MODEL SHOW TEMPLATE.xlsx` next to `app.py`, if present). That Excel holds company data, so it is
+in `.gitignore`: on the server, send it to the bot once instead.
+
 ## Data on the server
 
 `vm_marketing_data/` — `vm_marketing.db` (posts, confirmations, reports), the last 8 uploaded Excel files

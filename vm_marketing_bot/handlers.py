@@ -19,7 +19,7 @@ from aiogram.types import (
 )
 
 from .captions import CAPTION_LIMIT, TEXT_LIMIT, preview_text, week_label, with_confirmations
-from . import reports
+from . import models, reports
 from .config import DEPARTMENT_TITLES, DEPARTMENTS, Settings, now
 from .excel import ExcelFormatError, LoadResult, load_products
 from .sender import Sender, SendJob, done_keyboard, tg_retry
@@ -57,8 +57,16 @@ def start_keyboard(app: App) -> InlineKeyboardMarkup:
                 callback_data="load:default",
             )],
             [InlineKeyboardButton(text="📊 Shu haftaning hisoboti", callback_data="report:week")],
+            [InlineKeyboardButton(text="🗂 Modellarni ko'rish", callback_data="models:menu")],
         ]
     )
+
+
+def staff_keyboard() -> InlineKeyboardMarkup:
+    """VM / Marketing staff (not admins) only get the models viewer."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🗂 Modellarni ko'rish", callback_data="models:menu")],
+    ])
 
 
 def preview_keyboard(result: LoadResult) -> InlineKeyboardMarkup:
@@ -184,11 +192,14 @@ HELP = (
     "<b>Department</b> ustuni: <code>VM</code> yoki <code>MARKETING</code> "
     "(ikkalasi uchun <code>VM/MARKETING</code>).\n"
     "<b>Comment</b> ustuni — postda izoh sifatida chiqadi.\n\n"
+    "🗂 <b>Modellarni ko'rish</b>: MODEL SHOW Excel faylini shu chatga yuborsangiz, "
+    "modellar ro'yxati shu fayl bilan almashtiriladi.\n\n"
     "Buyruqlar:\n"
     "/load — serverdagi faylni ochish\n"
     "/report — shu haftaning hisoboti; /report 4 — oxirgi 4 ta yuborish\n"
     "/template — bo'sh shablon fayl\n"
     "/clear — belgilarni, takroriy postlarni yoki test yuborishni tozalash\n"
+    "/models — 🗂 modellarni ko'rish (Aksiyaga / Yaxshi model / Transfer)\n"
     "/cancel — yuborishni to'xtatish\n"
     "/chatid — chat ID ni bilish"
 )
@@ -197,9 +208,23 @@ HELP = (
 @router.message(CommandStart())
 @router.message(Command("help"))
 async def cmd_start(message: Message, app: App) -> None:
-    if not app.settings.is_admin(message.from_user and message.from_user.id):
+    user_id = message.from_user and message.from_user.id
+    if app.settings.is_admin(user_id):
+        await message.answer(HELP, reply_markup=start_keyboard(app))
+    elif app.settings.can_view_models(user_id):
+        await message.answer("👋 Assalomu alaykum! Modellarni ko'rib, har biriga javob bering:",
+                             reply_markup=staff_keyboard())
+    else:
+        await deny(message)
+
+
+@router.message(Command("models"))
+async def cmd_models(message: Message, bot: Bot, app: App) -> None:
+    if message.chat.type != "private":
+        return
+    if not app.settings.can_view_models(message.from_user and message.from_user.id):
         return await deny(message)
-    await message.answer(HELP, reply_markup=start_keyboard(app))
+    await models.open_menu(bot, app, message.chat.id, message.from_user.id)
 
 
 @router.message(Command("chatid"))
@@ -266,6 +291,9 @@ async def on_document(message: Message, bot: Bot, app: App) -> None:
         return
     path = uploads_dir(app) / f"{stamp}_{safe}"
     await bot.download(doc, destination=path)
+    if await models.handle_upload(bot, app, message, path):  # MODEL SHOW file -> replaces models list
+        cleanup_uploads(app)
+        return
     if await show_preview(app, bot, message.from_user.id, message.chat.id, path):
         cleanup_uploads(app)
     else:

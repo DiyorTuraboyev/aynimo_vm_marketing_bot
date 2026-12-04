@@ -17,3 +17,6 @@ vm_marketing_data/
 
 # build artifacts
 *.zip
+
+# Company data: MODEL SHOW Excel is sent to the bot, not committed
+MODEL SHOW TEMPLATE.xlsx
