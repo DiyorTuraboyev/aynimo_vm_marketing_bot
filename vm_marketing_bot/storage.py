@@ -93,6 +93,10 @@ class Storage:
             return self._conn.execute(sql, params).fetchall()
 
     # ---- small key/value store (forum topic ids) ---------------------------
+    def kv_with_prefix(self, prefix: str) -> dict[str, str]:
+        rows = self._all("SELECT key, value FROM kv WHERE key LIKE ?", (prefix + "%",))
+        return {r["key"][len(prefix):]: r["value"] for r in rows}
+
     def get_kv(self, key: str) -> str | None:
         rows = self._all("SELECT value FROM kv WHERE key = ?", (key,))
         return rows[0]["value"] if rows else None

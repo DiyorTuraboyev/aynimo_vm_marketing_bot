@@ -13,6 +13,7 @@ from aiogram.types import BotCommand
 from .config import load_settings
 from .group import router as group_router
 from .handlers import App, router
+from .migration import ChatMigration
 from .reports import weekly_report_loop
 from .sender import Sender
 from .storage import Storage
@@ -38,6 +39,7 @@ async def main() -> None:
 
     store = Storage(settings.data_dir / "vm_marketing.db")
     bot = Bot(settings.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    bot.session.middleware(ChatMigration(store))  # group upgraded to supergroup -> follow the new id
     app = App(settings=settings, store=store, sender=Sender(bot, store, settings))
 
     dp = Dispatcher(app=app)
