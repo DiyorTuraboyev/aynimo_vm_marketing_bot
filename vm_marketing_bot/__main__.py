@@ -13,7 +13,6 @@ from aiogram.types import BotCommand
 from .config import load_settings
 from .group import router as group_router
 from .handlers import App, router
-from .models import router as models_router
 from .reports import weekly_report_loop
 from .sender import Sender
 from .storage import Storage
@@ -44,7 +43,6 @@ async def main() -> None:
     dp = Dispatcher(app=app)
     dp.include_router(group_router)  # first: keeps the group clean
     dp.include_router(router)
-    dp.include_router(models_router)
 
     if not settings.admin_ids:
         logging.warning("ADMIN_IDS is empty — nobody can use the bot. Send /chatid to the bot, "
@@ -54,7 +52,6 @@ async def main() -> None:
         BotCommand(command="start", description="Bosh menyu"),
         BotCommand(command="load", description="Serverdagi Excel faylni ochish"),
         BotCommand(command="report", description="Shu haftaning hisoboti"),
-        BotCommand(command="models", description="Modellarni ko'rish"),
         BotCommand(command="template", description="Bo'sh shablon"),
         BotCommand(command="clear", description="Shu haftaning belgilarini / test yuborishni tozalash"),
         BotCommand(command="cancel", description="Yuborishni to'xtatish"),

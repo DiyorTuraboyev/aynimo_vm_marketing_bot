@@ -56,30 +56,6 @@ CREATE TABLE IF NOT EXISTS confirmations (
     confirmed_at TEXT NOT NULL,
     PRIMARY KEY (post_id, user_id)
 );
-CREATE TABLE IF NOT EXISTS model_sets (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at  TEXT NOT NULL,
-    source_file TEXT,
-    uploaded_by TEXT,
-    count       INTEGER DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS model_items (
-    set_id     INTEGER NOT NULL,
-    idx        INTEGER NOT NULL,
-    item_key   TEXT NOT NULL,
-    data       TEXT NOT NULL,
-    PRIMARY KEY (set_id, idx)
-);
-CREATE TABLE IF NOT EXISTS model_votes (
-    set_id    INTEGER NOT NULL,
-    item_key  TEXT NOT NULL,
-    user_id   INTEGER NOT NULL,
-    user_name TEXT,
-    username  TEXT,
-    choice    TEXT NOT NULL,
-    voted_at  TEXT NOT NULL,
-    PRIMARY KEY (set_id, item_key, user_id)
-);
 """
 
 
@@ -395,55 +371,3 @@ class Storage:
             """,
             tuple(run_ids),
         )
-
-    # ---- "Modellarni ko'rish": model sets, items and answers ---------------
-    def add_model_set(self, items: list[tuple[str, str]], source_file: str, uploaded_by: str) -> int:
-        """items = [(item_key, json data)]. The newest set is the active one."""
-        with self._lock:
-            cur = self._conn.execute(
-                "INSERT INTO model_sets(created_at, source_file, uploaded_by, count) VALUES (?, ?, ?, ?)",
-                (_now(), source_file, uploaded_by, len(items)),
-            )
-            set_id = cur.lastrowid
-            self._conn.executemany(
-                "INSERT INTO model_items(set_id, idx, item_key, data) VALUES (?, ?, ?, ?)",
-                [(set_id, i, key, data) for i, (key, data) in enumerate(items)],
-            )
-            self._conn.commit()
-            return set_id
-
-    def active_model_set(self) -> sqlite3.Row | None:
-        rows = self._all("SELECT * FROM model_sets ORDER BY id DESC LIMIT 1")
-        return rows[0] if rows else None
-
-    def model_item(self, set_id: int, idx: int) -> sqlite3.Row | None:
-        rows = self._all("SELECT * FROM model_items WHERE set_id = ? AND idx = ?", (set_id, idx))
-        return rows[0] if rows else None
-
-    def model_items(self, set_id: int) -> list[sqlite3.Row]:
-        return self._all("SELECT * FROM model_items WHERE set_id = ? ORDER BY idx", (set_id,))
-
-    def set_model_vote(self, set_id: int, item_key: str, user_id: int, user_name: str,
-                       username: str | None, choice: str | None) -> None:
-        """choice None = remove the answer."""
-        if choice is None:
-            self._exec("DELETE FROM model_votes WHERE set_id = ? AND item_key = ? AND user_id = ?",
-                       (set_id, item_key, user_id))
-            return
-        self._exec(
-            "INSERT INTO model_votes(set_id, item_key, user_id, user_name, username, choice, voted_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(set_id, item_key, user_id) DO UPDATE SET "
-            "user_name = excluded.user_name, username = excluded.username, choice = excluded.choice, "
-            "voted_at = excluded.voted_at",
-            (set_id, item_key, user_id, user_name, username, choice, _now()),
-        )
-
-    def model_votes(self, set_id: int, item_key: str | None = None) -> list[sqlite3.Row]:
-        if item_key is None:
-            return self._all("SELECT * FROM model_votes WHERE set_id = ? ORDER BY voted_at", (set_id,))
-        return self._all("SELECT * FROM model_votes WHERE set_id = ? AND item_key = ? ORDER BY voted_at",
-                         (set_id, item_key))
-
-    def answered_keys(self, set_id: int, user_id: int) -> set[str]:
-        rows = self._all("SELECT item_key FROM model_votes WHERE set_id = ? AND user_id = ?", (set_id, user_id))
-        return {r["item_key"] for r in rows}
