@@ -88,12 +88,12 @@ def test_only_admin_ids_can_use_the_bot(tmp_path):
     assert not make_settings(tmp_path).is_admin(None)
 
 
-def test_group_cleaning_deletes_commands_and_notices(fake_bot):
+def test_group_messages_of_people_are_never_deleted(fake_bot):
     message = SimpleNamespace(chat=SimpleNamespace(id=-100, type="supergroup"), message_id=77)
-    asyncio.run(group.remove_service_message(message, fake_bot))
-    asyncio.run(group.remove_command(message, fake_bot))
-    assert [s for s in fake_bot.sent if s[0] == "delete"] == [("delete", -100, [77]), ("delete", -100, [77])]
-    # after deleting a command the bot shows a link to its private chat
+    asyncio.run(group.command_in_group(message, fake_bot))
+    assert not [s for s in fake_bot.sent if s[0] == "delete"]  # the person's command stays
+    assert not hasattr(group, "remove_service_message")  # join/leave notices are not touched
+    # the bot answers with a link to its private chat
     link = next(s for s in fake_bot.sent if s[0] == "text")
     assert link[3].inline_keyboard[0][0].url == "https://t.me/aynimo_test_bot"
 

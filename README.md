@@ -17,9 +17,10 @@ Monday 09:00: bot ──▶ group: "O'tgan hafta natijasi" + Excel, then deletes
 1. Group → Edit → **Topics: ON**. The bot then creates **🎨 VM**, **📢 MARKETING** and **📊 Hisobotlar**
    topics itself and posts each department into its own topic (reports into Hisobotlar).
 2. Make the bot an **admin** with **Delete messages** and **Manage topics**.
-3. Only people in `ADMIN_IDS` can use the bot — in the **private chat**. In the group the bot deletes typed
-   commands and join/leave/pin notices, so only products and reports stay there
-   (`/chatid` still answers and disappears after 1 minute).
+3. Only people in `ADMIN_IDS` can use the bot — in the **private chat**. In the group the bot manages
+   **only its own messages**: people's messages, commands and join/leave notices are never deleted.
+   A command typed in the group gets a short reply with a "🤖 Bot bilan chat" button, and `/chatid`
+   answers with the chat ID; both replies disappear after 1 minute.
 
 The Monday cleanup needs the bot to be a group **admin with "Delete messages"** permission (Telegram only lets
 bots delete messages older than 48 hours with that right). Reports are never deleted; history stays in the
