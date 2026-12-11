@@ -56,6 +56,18 @@ CREATE TABLE IF NOT EXISTS confirmations (
     confirmed_at TEXT NOT NULL,
     PRIMARY KEY (post_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS proofs (
+    post_id      INTEGER NOT NULL,
+    user_id      INTEGER NOT NULL,
+    user_name    TEXT,
+    comment      TEXT DEFAULT '',
+    links        TEXT DEFAULT '',
+    photos       TEXT DEFAULT '',
+    messages     TEXT DEFAULT '',
+    updated_at   TEXT,
+    submitted_at TEXT,
+    PRIMARY KEY (post_id, user_id)
+);
 """
 
 
@@ -198,6 +210,92 @@ class Storage:
             (post_id,),
         )
 
+    # ---- proofs: what the person actually did (comment, ad links, photos) ---
+    # A proof is a draft until it is submitted; submitting is what marks the post done.
+    def proof_start(self, post_id: int, user_id: int, user_name: str) -> None:
+        """Opens a draft (keeps an unfinished one). A submitted proof is started over."""
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM proofs WHERE post_id = ? AND user_id = ? AND submitted_at IS NOT NULL",
+                (post_id, user_id),
+            )
+            self._conn.execute(
+                "INSERT OR IGNORE INTO proofs(post_id, user_id, user_name, updated_at) VALUES (?, ?, ?, ?)",
+                (post_id, user_id, user_name, _now()),
+            )
+            self._conn.commit()
+        self.set_kv(f"proof_active:{user_id}", str(post_id))
+
+    def active_proof(self, user_id: int) -> sqlite3.Row | None:
+        """The draft this person is filling in right now (None = no draft)."""
+        raw = self.get_kv(f"proof_active:{user_id}")
+        if not raw or not raw.isdigit():
+            return None
+        proof = self.proof(int(raw), user_id)
+        return proof if proof is not None and proof["submitted_at"] is None else None
+
+    def proof(self, post_id: int, user_id: int) -> sqlite3.Row | None:
+        rows = self._all("SELECT * FROM proofs WHERE post_id = ? AND user_id = ?", (post_id, user_id))
+        return rows[0] if rows else None
+
+    def proof_add(self, post_id: int, user_id: int, comment: str = "", links: list[str] = (),
+                  photos: list[str] = ()) -> None:
+        """Appends to the draft: comment text, ad links, photo file_ids. Read and write happen
+        under one lock — the photos of an album arrive at the same moment."""
+        with self._lock:
+            proof = self._conn.execute(
+                "SELECT * FROM proofs WHERE post_id = ? AND user_id = ?", (post_id, user_id)
+            ).fetchone()
+            if proof is None:
+                return
+            new_comment = "\n".join(x for x in (proof["comment"], comment.strip()) if x)
+            old_links = [x for x in (proof["links"] or "").split("\n") if x]
+            new_links = old_links + [x for x in links if x not in old_links]
+            new_photos = [x for x in (proof["photos"] or "").split("\n") if x] + list(photos)
+            self._conn.execute(
+                "UPDATE proofs SET comment = ?, links = ?, photos = ?, updated_at = ? "
+                "WHERE post_id = ? AND user_id = ?",
+                (new_comment, "\n".join(new_links), "\n".join(new_photos[:10]), _now(), post_id, user_id),
+            )
+            self._conn.commit()
+
+    def proof_submit(self, post_id: int, user_id: int, message_ids: list[int]) -> None:
+        self._exec(
+            "UPDATE proofs SET submitted_at = ?, messages = ? WHERE post_id = ? AND user_id = ?",
+            (_now(), ",".join(str(m) for m in message_ids), post_id, user_id),
+        )
+        self.del_kv(f"proof_active:{user_id}")
+
+    def proof_cancel(self, post_id: int, user_id: int) -> None:
+        self._exec("DELETE FROM proofs WHERE post_id = ? AND user_id = ? AND submitted_at IS NULL",
+                   (post_id, user_id))
+        self.del_kv(f"proof_active:{user_id}")
+
+    def delete_proofs(self, post_id: int) -> list[int]:
+        """'❌ Bajarilmadi': forget the post's proofs. Returns their group message ids."""
+        rows = self._all("SELECT messages FROM proofs WHERE post_id = ?", (post_id,))
+        self._exec("DELETE FROM proofs WHERE post_id = ?", (post_id,))
+        ids = [int(m) for r in rows for m in (r["messages"] or "").split(",") if m.isdigit()]
+        if ids:
+            marks = ",".join("?" for _ in ids)
+            self._exec(f"DELETE FROM run_messages WHERE message_id IN ({marks})", tuple(ids))
+        return ids
+
+    def proof_rows(self, run_ids: list[int]) -> list[sqlite3.Row]:
+        if not run_ids:
+            return []
+        marks = ",".join("?" for _ in run_ids)
+        return self._all(
+            f"""
+            SELECT p.department, p.model, p.name, r.user_id, r.user_name, r.comment, r.links, r.photos,
+                   r.submitted_at
+            FROM proofs r JOIN posts p ON p.id = r.post_id
+            WHERE p.run_id IN ({marks}) AND r.submitted_at IS NOT NULL
+            ORDER BY r.submitted_at
+            """,
+            tuple(run_ids),
+        )
+
     # ---- reporting ---------------------------------------------------------
     def last_runs(self, limit: int = 5) -> list[sqlite3.Row]:
         return self._all("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,))
@@ -310,7 +408,11 @@ class Storage:
                     )
                     if cur.rowcount:
                         changed.add(kept["id"])
+                    self._conn.execute(
+                        "UPDATE OR IGNORE proofs SET post_id = ? WHERE post_id = ?", (kept["id"], old["id"])
+                    )
                 self._conn.execute("DELETE FROM confirmations WHERE post_id = ?", (old["id"],))
+                self._conn.execute("DELETE FROM proofs WHERE post_id = ?", (old["id"],))
                 self._conn.execute("DELETE FROM posts WHERE id = ?", (old["id"],))
             for run_id in run_ids:
                 left = self._conn.execute("SELECT COUNT(*) FROM posts WHERE run_id = ?", (run_id,)).fetchone()[0]
@@ -330,6 +432,10 @@ class Storage:
         with self._lock:
             self._conn.execute(
                 f"DELETE FROM confirmations WHERE post_id IN (SELECT id FROM posts WHERE run_id IN ({marks}))",
+                tuple(run_ids),
+            )
+            self._conn.execute(
+                f"DELETE FROM proofs WHERE post_id IN (SELECT id FROM posts WHERE run_id IN ({marks}))",
                 tuple(run_ids),
             )
             self._conn.execute(f"DELETE FROM posts WHERE run_id IN ({marks})", tuple(run_ids))

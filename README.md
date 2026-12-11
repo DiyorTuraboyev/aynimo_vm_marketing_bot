@@ -12,6 +12,20 @@ Sunday:  bot ──▶ group: "📊 Haftalik hisobot" + Excel
 Monday 09:00: bot ──▶ group: "O'tgan hafta natijasi" + Excel, then deletes last week's product posts
 ```
 
+### "✅ Bajarildi" needs a report (proof of work)
+
+Pressing **✅ Bajarildi** opens the private chat with the bot. There the person sends a report:
+
+| Department | Required |
+|---|---|
+| 🎨 VM | ✍️ comment + 📷 photo(s) of the finished work (up to 10) |
+| 📢 MARKETING | ✍️ comment + 🔗 link(s) to the posted ads (screenshots optional) |
+
+**📤 Hisobotni yuborish** checks it, posts the report in the group **as a reply under the product post**,
+and only then marks the post done. **❌ Bajarilmadi** removes the mark and deletes the report from the group.
+The weekly Excel has the columns *Xodim izohi*, *Reklama linklari*, *Rasmlar soni*.
+`PROOF_REQUIRED=0` switches back to one-tap marking.
+
 ### Group setup (once)
 
 1. Group → Edit → **Topics: ON**. The bot then creates **🎨 VM**, **📢 MARKETING** and **📊 Hisobotlar**

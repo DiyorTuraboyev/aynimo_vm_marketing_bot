@@ -28,7 +28,7 @@ def make_settings(tmp_path: Path, **overrides) -> Settings:
         report_chat_id=None, admin_ids=frozenset({1}), vm_team_ids=frozenset({10}),
         marketing_team_ids=frozenset({20}), excel_file=TEMPLATE, data_dir=tmp_path,
         send_delay=0, done_button=True, report_enabled=True, report_weekday=6,
-        report_time=time(18, 0),
+        report_time=time(18, 0), require_proof=False,
     )
     values.update(overrides)
     return Settings(**values)
@@ -74,15 +74,19 @@ class FakeBot:
         self.sent.append(("topic", chat_id, name, self.mid))
         return SimpleNamespace(message_thread_id=self.mid, name=name)
 
-    async def send_photo(self, chat_id, photo, caption, reply_markup=None, message_thread_id=None):
+    async def send_photo(self, chat_id, photo, caption, reply_markup=None, message_thread_id=None, **kwargs):
         self._check_thread(message_thread_id)
         self.sent.append(("photo", chat_id, caption, reply_markup, message_thread_id))
         return self._msg(True)
 
-    async def send_message(self, chat_id, text, reply_markup=None, message_thread_id=None):
+    async def send_message(self, chat_id, text, reply_markup=None, message_thread_id=None, **kwargs):
         self._check_thread(message_thread_id)
         self.sent.append(("text", chat_id, text, reply_markup, message_thread_id))
         return self._msg(False)
+
+    async def send_media_group(self, chat_id, media, **kwargs):
+        self.sent.append(("album", chat_id, [m.media for m in media], media[0].caption))
+        return [self._msg(True) for _ in media]
 
     async def send_document(self, chat_id, document, message_thread_id=None):
         self.sent.append(("doc", chat_id, document.filename, document.data, message_thread_id))

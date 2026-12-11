@@ -126,6 +126,9 @@ class Settings:
     cleanup_time: time = time(9, 0)
     # Forum groups: post VM / MARKETING / reports into separate topics
     use_topics: bool = True
+    # "✅ Bajarildi" needs a report in the private chat: VM = comment + photo,
+    # MARKETING = comment + ad links. Off = one tap marks the post done (old behaviour).
+    require_proof: bool = True
 
     def target_chat(self, department: str, fallback: int | str) -> int | str:
         chat = self.vm_chat_id if department == "VM" else self.marketing_chat_id
@@ -205,4 +208,5 @@ def load_settings() -> Settings:
         cleanup_weekday=_weekday(_env("CLEANUP_DAY", "monday"), 0),
         cleanup_time=_time(_env("CLEANUP_TIME", "09:00"), time(9, 0)),
         use_topics=flag("USE_TOPICS"),
+        require_proof=flag("PROOF_REQUIRED"),
     )

@@ -118,7 +118,23 @@ def build_report(app: App, run_ids: list[int], title: str) -> tuple[str, bytes |
     if len(text) > TEXT_LIMIT:
         text = text[: text.rfind("\n", 0, TEXT_LIMIT - 10)] + "\n…"
 
+    _attach_proofs(rows, store.proof_rows(run_ids))
     return text, _excel(rows, by_dept)
+
+
+def _attach_proofs(rows: list[dict], proofs) -> None:
+    """Adds what people reported (comment, ad links, number of photos) to each product row."""
+    by_key: dict[tuple, dict[int, dict]] = {}
+    for proof in proofs:  # oldest first: a newer report of the same person wins
+        by_key.setdefault(product_key(proof), {})[proof["user_id"]] = dict(proof)
+    for row in rows:
+        people = list(by_key.get(product_key(row), {}).values())
+        row["proof_comment"] = "\n".join(
+            f"{p['user_name']}: {(p['comment'] or '').strip()}" for p in people if (p["comment"] or "").strip()
+        ) or None
+        links = [link for p in people for link in (p["links"] or "").split("\n") if link]
+        row["proof_links"] = "\n".join(dict.fromkeys(links)) or None
+        row["proof_photos"] = sum(len([f for f in (p["photos"] or "").split("\n") if f]) for p in people) or None
 
 
 EXCEL_COLUMNS = [
@@ -126,6 +142,7 @@ EXCEL_COLUMNS = [
     ("model", "Модель"), ("name", "Наименование"), ("region", "Hudud"), ("note", "Izoh"), ("chat_id", "Chat"),
     ("message_id", "Xabar ID"), ("created_at", "Yuborilgan"), ("status", "Holat"),
     ("done_count", "Bajarganlar soni"), ("done_by", "Kim bajardi"),
+    ("proof_comment", "Xodim izohi"), ("proof_links", "Reklama linklari"), ("proof_photos", "Rasmlar soni"),
 ]
 
 

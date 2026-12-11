@@ -19,7 +19,7 @@ from aiogram.types import (
 )
 
 from .captions import CAPTION_LIMIT, TEXT_LIMIT, preview_text, week_label, with_confirmations
-from . import reports
+from . import proofs, reports
 from .config import DEPARTMENT_TITLES, DEPARTMENTS, Settings, now
 from .excel import ExcelFormatError, LoadResult, load_products
 from .sender import Sender, SendJob, done_keyboard, tg_retry
@@ -177,7 +177,8 @@ HELP = (
     "1️⃣ VM_MARKETING Excel faylni shu chatga yuboring\n"
     "2️⃣ Bot faylni tekshirib, xulosa ko'rsatadi\n"
     "3️⃣ <b>👁 Namuna</b> bilan dizaynni ko'ring → <b>🚀 Hammasini yuborish</b>\n"
-    "4️⃣ VM va Marketing xodimlari o'z postlari ostidagi <b>✅ Bajarildi</b> tugmasini bosadi\n"
+    "4️⃣ Xodimlar post ostidagi <b>✅ Bajarildi</b> ni bosib, bot bilan chatda hisobot beradi: "
+    "VM — izoh + rasm, Marketing — izoh + reklama linklari. Hisobot guruhda post ostida chiqadi\n"
     "5️⃣ <b>Yakshanba</b> kuni bot guruhga haftalik hisobot yuboradi\n"
     "6️⃣ <b>Dushanba 09:00</b> — o'tgan hafta hisoboti qayta yuboriladi va o'tgan haftaning "
     "postlari guruhdan o'chiriladi (hisobotlar o'chirilmaydi)\n\n"
@@ -400,8 +401,11 @@ async def cb_cancel(callback: CallbackQuery, app: App) -> None:
 # ---------------------------------------------------------------------------
 
 @router.callback_query(F.data.startswith("done:") | F.data.startswith("undone:"))
-async def cb_done(callback: CallbackQuery, app: App) -> None:
-    """'✅ Bajarildi' marks the post done; '❌ Bajarilmadi' takes the mark back.
+async def cb_done(callback: CallbackQuery, bot: Bot, app: App) -> None:
+    """'✅ Bajarildi' -> the private chat, where the person sends a report (VM: comment + photo,
+    MARKETING: comment + ad links); the post is marked done only when the report is sent
+    (see proofs.py). With PROOF_REQUIRED=0 the tap marks it done straight away.
+    '❌ Bajarilmadi' takes the mark (and the report under the post) back.
     Two separate actions (not a toggle), so repeated or queued taps can't flip it back and forth."""
     action, _, raw_id = callback.data.partition(":")
     try:
@@ -420,11 +424,25 @@ async def cb_done(callback: CallbackQuery, app: App) -> None:
         icon, title = DEPARTMENT_TITLES.get(department, ("", department))
         await safe_answer(callback, f"⛔ Bu {title} bo'limining vazifasi. Faqat {title} xodimlari belgilaydi.", alert=True)
         return
+    if action == "done" and app.settings.require_proof:
+        if app.store.confirmations(post_id):
+            await safe_answer(callback, "✅ Bu vazifa allaqachon bajarildi deb belgilangan.")
+            return
+        url = await proofs.deep_link(bot, post_id)
+        if url is None:
+            await safe_answer(callback, "Bot bilan shaxsiy chatni ochib bo'lmadi. Keyinroq urinib ko'ring.", alert=True)
+            return
+        try:  # opens the private chat with the bot: /start done_<post id>
+            await callback.answer(url=url)
+        except TelegramBadRequest as exc:
+            log.info("Could not open the bot chat for post %s: %s", post_id, exc)
+        return
     if action == "done":
         app.store.add_confirmation(post_id, user.id, user.full_name)
         answer = "✅ Bajarildi deb belgilandi, rahmat!"
     else:
         app.store.clear_post_confirmations(post_id)
+        await _remove_proofs(bot, app, post)
         log.info("Post %s marked NOT done by %s (%s)", post_id, user.full_name, user.id)
         answer = "❌ Bajarilmadi — belgi olib tashlandi"
 
@@ -438,6 +456,15 @@ async def cb_done(callback: CallbackQuery, app: App) -> None:
         if "not modified" not in str(exc).lower():
             log.warning("Could not update post %s: %s", post_id, exc)
     await safe_answer(callback, answer)
+
+
+async def _remove_proofs(bot: Bot, app: App, post) -> None:
+    """Forget the post's reports and delete them from the group (they were wrong / not done)."""
+    from .cleanup import delete_messages  # local import avoids an import cycle
+
+    message_ids = app.store.delete_proofs(post["id"])
+    if message_ids:
+        await delete_messages(bot, [(post["chat_id"], m) for m in message_ids])
 
 
 def _post_view(app: App, post) -> tuple[str, InlineKeyboardMarkup]:
@@ -669,6 +696,8 @@ async def cb_clear(callback: CallbackQuery, bot: Bot, app: App) -> None:
     if action == "marks":
         posts = app.store.posts_of_runs(run_ids, only_confirmed=True)
         removed = app.store.clear_confirmations(run_ids)
+        for post in app.store.posts_of_runs(run_ids):  # reports go too: the week starts from 0
+            await _remove_proofs(bot, app, post)
         for post in posts:  # put the captions back without "Bajardi: ..."
             try:
                 if post["has_photo"]:

@@ -14,6 +14,7 @@ from .config import load_settings
 from .group import router as group_router
 from .handlers import App, router
 from .migration import ChatMigration
+from .proofs import router as proofs_router
 from .reports import weekly_report_loop
 from .sender import Sender
 from .storage import Storage
@@ -44,6 +45,7 @@ async def main() -> None:
 
     dp = Dispatcher(app=app)
     dp.include_router(group_router)  # first: keeps the group clean
+    dp.include_router(proofs_router)  # before the admin router: team members' reports in private chat
     dp.include_router(router)
 
     if not settings.admin_ids:

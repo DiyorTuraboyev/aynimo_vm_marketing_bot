@@ -56,7 +56,7 @@ def press(app, post_id, user_id, name="User", action="done"):
         data=f"{action}:{post_id}", from_user=SimpleNamespace(id=user_id, full_name=name),
         message=Msg(), answer=answer,
     )
-    asyncio.run(handlers.cb_done(callback, app))
+    asyncio.run(handlers.cb_done(callback, app.sender.bot, app))
     return answers, edits
 
 
